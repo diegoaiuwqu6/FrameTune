@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -22,16 +23,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private val Obsidian = Color(0xFF06080E)
-private val CardColor = Color(0xFF0D1119)
-private val BorderColor = Color(0xFF1E2A40)
-private val Cyan = Color(0xFF38BDF8)
-private val Indigo = Color(0xFF818CF8)
-private val Ice = Color(0xFFF8FAFC)
-private val Muted = Color(0xFF94A3B8)
+private val Obsidian = Color(0xFF070A12)
+private val CardColor = Color(0xFF0D1422)
+private val BorderColor = Color(0xFF20334F)
+private val Cyan = Color(0xFF65D8FF)
+private val Indigo = Color(0xFFA69BFF)
+private val Ice = Color(0xFFF2F7FF)
+private val Muted = Color(0xFF9AAFC9)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,17 +53,28 @@ private fun FrameTuneApp() {
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = Cyan, secondary = Indigo, background = Obsidian,
-            surface = CardColor, onBackground = Ice, onSurface = Ice
+            surface = CardColor, onBackground = Ice, onSurface = Ice,
+            surfaceVariant = Color(0xFF152238), onSurfaceVariant = Muted
         )
     ) {
         Scaffold(
             containerColor = Obsidian,
             bottomBar = {
-                NavigationBar(containerColor = CardColor) {
+                NavigationBar(
+                    containerColor = CardColor,
+                    tonalElevation = 0.dp
+                ) {
                     listOf("Resumen", "Resolución", "Juegos", "Opciones").forEach { item ->
                         NavigationBarItem(
                             selected = page == item,
                             onClick = { page = item },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Cyan,
+                                selectedTextColor = Cyan,
+                                indicatorColor = Color(0xFF173047),
+                                unselectedIconColor = Muted,
+                                unselectedTextColor = Muted
+                            ),
                             icon = {
                                 Icon(
                                     when (item) {
@@ -78,19 +91,46 @@ private fun FrameTuneApp() {
                 }
             }
         ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Obsidian, Color(0xFF0A1020), Obsidian)
+                        )
+                    )
+                    .padding(padding)
+                    .padding(horizontal = 18.dp)
+            ) {
                 Row(
-                    Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 12.dp),
+                    Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Box(
+                        Modifier
+                            .size(46.dp)
+                            .background(
+                                Brush.linearGradient(listOf(Cyan, Indigo)),
+                                RoundedCornerShape(16.dp)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Obsidian)
+                    }
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("FrameTune", color = Ice, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text("Optimización clara y reversible", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Text("FrameTune", color = Ice, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("DEVICE PERFORMANCE LAB", color = Muted, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.1f.sp)
                     }
                     AssistChip(
                         onClick = { status = ShizukuBridge.status(appContext) },
-                        label = { Text(if (ShizukuBridge.hasPermission()) "Conectado" else "Shizuku") },
-                        leadingIcon = { Icon(Icons.Default.Link, null) }
+                        label = { Text(if (ShizukuBridge.hasPermission()) "Online" else "Shizuku") },
+                        leadingIcon = { Icon(if (ShizukuBridge.hasPermission()) Icons.Default.CheckCircle else Icons.Default.Link, null) },
+                        colors = AssistChipDefaults.assistChipColors(
+                            containerColor = Color(0xFF111D30),
+                            labelColor = if (ShizukuBridge.hasPermission()) Cyan else Muted,
+                            leadingIconContentColor = if (ShizukuBridge.hasPermission()) Cyan else Muted
+                        )
                     )
                 }
                 StatusCard(status, busy)
@@ -152,15 +192,28 @@ private fun formatResult(result: ShellResult): String {
 @Composable
 private fun StatusCard(status: String, busy: Boolean) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = CardColor),
-        border = androidx.compose.foundation.BorderStroke(1.dp, BorderColor),
-        shape = RoundedCornerShape(16.dp)
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF101B2B)),
+        border = androidx.compose.foundation.BorderStroke(1.dp, BorderColor.copy(alpha = 0.75f)),
+        shape = RoundedCornerShape(18.dp)
     ) {
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            else Icon(Icons.Default.Info, null, tint = Cyan)
-            Spacer(Modifier.width(10.dp))
-            Text(status, color = Muted, style = MaterialTheme.typography.bodySmall)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .background(Color(0xFF19334A), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else Icon(Icons.Default.Info, null, tint = Cyan, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(11.dp))
+            Column {
+                Text(if (busy) "APLICANDO AJUSTE" else "ESTADO DEL SISTEMA", color = Cyan, style = MaterialTheme.typography.labelSmall, letterSpacing = 0.8f.sp)
+                Text(status, color = Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+            }
         }
     }
 }
@@ -183,8 +236,9 @@ private fun SummaryScreen(onRun: (String) -> Unit, onPermission: () -> Unit) {
         }
     }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+        item { OverviewHero() }
         item {
-            SectionTitle("Diagnóstico del dispositivo")
+            SectionTitle("Tu dispositivo")
             InfoCard("Marca", brand)
             InfoCard("Modelo", "${Build.MANUFACTURER} ${Build.MODEL}")
             InfoCard("Memoria RAM", String.format("%.1f GB", memory))
@@ -207,6 +261,60 @@ private fun SummaryScreen(onRun: (String) -> Unit, onPermission: () -> Unit) {
         item { ActionButton("Desactivar todo (restauración básica)", "Restaura los ajustes que FrameTune controla de forma conocida.", onRun = { onRun(ResolutionScaler.restoreCommand() + " && settings put global window_animation_scale 1 && settings put global transition_animation_scale 1 && settings put global animator_duration_scale 1 && settings put global wifi_scan_always_enabled 1 && settings put global ble_scan_always_enabled 1 && settings put global mobile_data_always_on 1") }) }
         item {
             Text("Nota: Android y cada fabricante pueden ignorar algunos ajustes. La restauración básica no puede recuperar valores personalizados que existían antes de usar la app.", color = Muted, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun OverviewHero() {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(26.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Cyan.copy(alpha = 0.32f))
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.linearGradient(
+                        listOf(Color(0xFF142C47), Color(0xFF17213C), Color(0xFF251D45))
+                    )
+                )
+                .padding(20.dp)
+        ) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.AutoAwesome, null, tint = Cyan, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        "CONTROL TOTAL · AJUSTES REVERSIBLES",
+                        color = Cyan,
+                        style = MaterialTheme.typography.labelSmall,
+                        letterSpacing = 0.75f.sp
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    "Tu dispositivo.\nTus reglas.",
+                    color = Ice,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    lineHeight = 34.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Ajusta con precisión. Revierte cuando quieras.",
+                    color = Color(0xFFC0D0E5),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(18.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Shield, null, tint = Indigo, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Sin trucos térmicos ni promesas de FPS", color = Color(0xFFD8DDF7), style = MaterialTheme.typography.labelMedium)
+                }
+            }
         }
     }
 }
@@ -424,8 +532,8 @@ private fun CardPanel(content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = CardColor),
-        border = androidx.compose.foundation.BorderStroke(1.dp, BorderColor),
-        shape = RoundedCornerShape(16.dp)
+        border = androidx.compose.foundation.BorderStroke(1.dp, BorderColor.copy(alpha = 0.8f)),
+        shape = RoundedCornerShape(20.dp)
     ) {
         Column(Modifier.padding(14.dp), content = content)
     }
