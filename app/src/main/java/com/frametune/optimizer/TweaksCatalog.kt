@@ -46,6 +46,7 @@ object TweaksCatalog {
     val safetyNotes = listOf(
         "No se desactiva Joyose ni ningún servicio de control térmico.",
         "No se fuerza el modo de rendimiento fijo de la CPU.",
+        "No se hace overclock de CPU/GPU: requiere soporte específico del kernel y no es seguro ni universal.",
         "No se limita la cantidad de procesos en segundo plano.",
         "Los valores de fábrica exactos pueden variar según el fabricante."
     )

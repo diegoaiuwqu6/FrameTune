@@ -34,6 +34,13 @@ private val Cyan = Color(0xFF65D8FF)
 private val Indigo = Color(0xFFA69BFF)
 private val Ice = Color(0xFFF2F7FF)
 private val Muted = Color(0xFF9AAFC9)
+private const val PROFILE_PREFERENCES = "safe_gaming_profile"
+private val profileSettings = listOf(
+    "low_power",
+    "window_animation_scale",
+    "transition_animation_scale",
+    "animator_duration_scale"
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,6 +55,9 @@ private fun FrameTuneApp() {
     var page by remember { mutableStateOf("Resumen") }
     var status by remember { mutableStateOf("Listo. Conecta Shizuku para aplicar ajustes.") }
     var busy by remember { mutableStateOf(false) }
+    var profileActive by remember {
+        mutableStateOf(appContext.getSharedPreferences(PROFILE_PREFERENCES, 0).getBoolean("active", false))
+    }
     val scope = rememberCoroutineScope()
 
     MaterialTheme(
@@ -137,6 +147,21 @@ private fun FrameTuneApp() {
                 Spacer(Modifier.height(12.dp))
                 when (page) {
                     "Resumen" -> SummaryScreen(
+                        profileActive = profileActive,
+                        onProfileClick = {
+                            scope.launch {
+                                busy = true
+                                val result = if (profileActive) {
+                                    restoreSafeGamingProfile(appContext)
+                                } else {
+                                    applySafeGamingProfile(appContext)
+                                }
+                                profileActive = appContext.getSharedPreferences(PROFILE_PREFERENCES, 0)
+                                    .getBoolean("active", false)
+                                status = result
+                                busy = false
+                            }
+                        },
                         onRun = { command ->
                             scope.launch {
                                 busy = true
@@ -189,6 +214,64 @@ private fun formatResult(result: ShellResult): String {
         if (detail.isBlank()) "" else "\n$detail"
 }
 
+private suspend fun applySafeGamingProfile(context: android.content.Context): String {
+    val preferences = context.getSharedPreferences(PROFILE_PREFERENCES, 0)
+    if (preferences.getBoolean("active", false)) {
+        return "El perfil ya está activo. Usa Restaurar para recuperar los valores previos."
+    }
+
+    val readResult = ShizukuBridge.execute(profileSettings.joinToString("; ") {
+        "settings get global $it"
+    })
+    if (!readResult.success) return formatResult(readResult)
+
+    val values = readResult.stdout.lines()
+    if (values.size != profileSettings.size || values.withIndex().any { (index, value) ->
+            value != "null" && if (index == 0) value !in setOf("0", "1") else {
+                val number = value.toFloatOrNull()
+                number == null || !number.isFinite() || number < 0f || number > 1000f
+            }
+        }) {
+        return "No pude leer con seguridad los valores actuales. No se aplicó el perfil."
+    }
+
+    val editor = preferences.edit().putBoolean("active", true)
+    profileSettings.forEachIndexed { index, key -> editor.putString(key, values[index]) }
+    if (!editor.commit()) return "No se pudo guardar la copia de seguridad. No se aplicó el perfil."
+
+    val command = listOf(
+        "settings put global low_power 0",
+        "settings put global window_animation_scale 0.5",
+        "settings put global transition_animation_scale 0.5",
+        "settings put global animator_duration_scale 0.5"
+    ).joinToString(" && ")
+    val result = ShizukuBridge.execute(command)
+    return if (result.success) {
+        "Perfil de juego seguro activo. Valores originales guardados para restaurarlos."
+    } else {
+        "El perfil se aplicó parcialmente o no se pudo completar. Usa Restaurar para recuperar los valores guardados.\n${formatResult(result)}"
+    }
+}
+
+private suspend fun restoreSafeGamingProfile(context: android.content.Context): String {
+    val preferences = context.getSharedPreferences(PROFILE_PREFERENCES, 0)
+    if (!preferences.getBoolean("active", false)) return "No hay un perfil guardado para restaurar."
+
+    val restoreCommands = profileSettings.map { key ->
+        val value = preferences.getString(key, null)
+            ?: return "Falta el valor original de $key. No se borró la copia de seguridad."
+        if (value == "null") "settings delete global $key"
+        else "settings put global $key $value"
+    }
+    val result = ShizukuBridge.execute(restoreCommands.joinToString(" && "))
+    if (!result.success) return "No se pudo restaurar todo. La copia sigue guardada para volver a intentarlo.\n${formatResult(result)}"
+
+    if (!preferences.edit().clear().commit()) {
+        return "Valores restaurados, pero no se pudo limpiar el estado guardado de la app."
+    }
+    return "Valores originales restaurados correctamente."
+}
+
 @Composable
 private fun StatusCard(status: String, busy: Boolean) {
     Card(
@@ -219,12 +302,18 @@ private fun StatusCard(status: String, busy: Boolean) {
 }
 
 @Composable
-private fun SummaryScreen(onRun: (String) -> Unit, onPermission: () -> Unit) {
+private fun SummaryScreen(
+    profileActive: Boolean,
+    onProfileClick: () -> Unit,
+    onRun: (String) -> Unit,
+    onPermission: () -> Unit
+) {
     val context = LocalContext.current
-    val memory = remember {
+    val memoryInfo = remember {
         val manager = context.getSystemService(ActivityManager::class.java)
-        ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }.totalMem / (1024.0 * 1024 * 1024)
+        ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
     }
+    val memory = memoryInfo.totalMem / (1024.0 * 1024 * 1024)
     val brand = remember {
         val m = "${Build.MANUFACTURER} ${Build.BRAND}".lowercase()
         when {
@@ -235,8 +324,36 @@ private fun SummaryScreen(onRun: (String) -> Unit, onPermission: () -> Unit) {
             else -> Build.MANUFACTURER.ifBlank { "Genérico" }
         }
     }
+    val recommendations = remember(memory, brand, Build.VERSION.SDK_INT) {
+        buildList {
+            if (memory <= 4.5) {
+                add("RAM limitada (${String.format("%.1f", memory)} GB): cierra manualmente apps que no uses; evita limpiadores de RAM.")
+            } else {
+                add("RAM detectada: ${String.format("%.1f", memory)} GB. Android gestiona memoria; no hace falta forzar cierres en segundo plano.")
+            }
+            add(
+                when {
+                    brand.contains("Xiaomi") -> "Comprueba Game Turbo en Seguridad o en los ajustes del sistema; sus opciones varían por modelo."
+                    brand == "Samsung" -> "Comprueba Game Booster / Game Plugins; el soporte y las opciones cambian según el modelo."
+                    brand.contains("Realme") -> "Comprueba Game Space o las herramientas de juego del fabricante."
+                    brand == "Motorola" -> "Comprueba Gametime y los ajustes de pantalla disponibles para tu modelo."
+                    else -> "Comprueba si tu fabricante ofrece un modo de juego integrado para este modelo."
+                }
+            )
+            add("Android ${Build.VERSION.RELEASE}: los modos de juego y límites de FPS dependen del sistema, el fabricante y cada juego.")
+            add("Un refresco alto puede gastar más batería y no garantiza más FPS; usa el ajuste admitido por tu pantalla.")
+        }
+    }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
         item { OverviewHero() }
+        item {
+            CardPanel {
+                Text("Diagnóstico y recomendaciones", color = Cyan, fontWeight = FontWeight.Bold)
+                recommendations.forEach { recommendation ->
+                    Text("• $recommendation", color = Ice, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+        }
         item {
             SectionTitle("Tu dispositivo")
             InfoCard("Marca", brand)
@@ -255,7 +372,20 @@ private fun SummaryScreen(onRun: (String) -> Unit, onPermission: () -> Unit) {
             }
         }
         item { SectionTitle("Ajustes rápidos") }
-        item { ActionButton("Modo extremo (estimación de ganancia)", "No se puede garantizar una ganancia fija de FPS.", onRun = { }) }
+        item {
+            CardPanel {
+                Text("Modo juego seguro", color = Ice, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Desactiva el ahorro de batería y ajusta animaciones a 0.5×. Guarda tus valores actuales para restaurarlos después. No modifica frecuencias de CPU/GPU ni garantiza más FPS.",
+                    color = Muted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = onProfileClick, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (profileActive) "Restaurar valores originales" else "Activar perfil seguro")
+                }
+            }
+        }
         item { ActionButton("Activar recomendados", "Animaciones 0.5× y ajustes de red opcionales.", onRun = { onRun("settings put global window_animation_scale 0.5 && settings put global transition_animation_scale 0.5 && settings put global animator_duration_scale 0.5") }) }
         item { ActionButton("Equilibrado", "Restaura animaciones normales y no fuerza la CPU.", onRun = { onRun("settings put global window_animation_scale 1 && settings put global transition_animation_scale 1 && settings put global animator_duration_scale 1") }) }
         item { ActionButton("Desactivar todo (restauración básica)", "Restaura los ajustes que FrameTune controla de forma conocida.", onRun = { onRun(ResolutionScaler.restoreCommand() + " && settings put global window_animation_scale 1 && settings put global transition_animation_scale 1 && settings put global animator_duration_scale 1 && settings put global wifi_scan_always_enabled 1 && settings put global ble_scan_always_enabled 1 && settings put global mobile_data_always_on 1") }) }
